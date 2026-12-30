@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 猜拳挑戰（電腦永遠贏）</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+<style>
+:root{font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#f8fafc;background:#090d18}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}
+body{background:radial-gradient(ellipse at 50% 0%,#102d48 0%,#080d19 58%,#050914 100%)}
+.app{height:100dvh;width:100%;padding:14px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,.75fr);gap:14px}
+.panel{min-width:0;min-height:0;background:linear-gradient(145deg,#101d31eF,#0a1222f5);border:1px solid #1b7890;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px #20d9ff12,0 0 24px #00c8ff12,inset 0 0 28px #0ea5e90a,0 12px 36px #0008;position:relative}
+.panel:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#22d3ee08 1px,transparent 1px),linear-gradient(90deg,#22d3ee08 1px,transparent 1px);background-size:28px 28px;mask-image:linear-gradient(to bottom,black,transparent 75%)}
+
+.camera-panel{display:flex;flex-direction:column;padding:10px}
+.toolbar{position:relative;z-index:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 0 9px}
+button,select{flex:0 0 auto;border:1px solid #3b8298;border-radius:7px;padding:7px 10px;font-size:12px;line-height:1.15;font-weight:700;white-space:nowrap;color:#e6fbff;cursor:pointer;box-shadow:0 0 12px #0ea5e918}
+#load-button{background:linear-gradient(135deg,#164e83,#075985)}
+#start-button{background:linear-gradient(135deg,#047857,#065f46)}
+#stop-button{background:linear-gradient(135deg,#334155,#1e293b)}
+#reset-button{background:linear-gradient(135deg,#7c2d12,#9a3412)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.mapping-bar{position:relative;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;margin-bottom:8px;background:#0b1829cc;border:1px solid #1b4d63;border-radius:8px;font-size:12px}
+.mapping-bar label{display:flex;align-items:center;gap:4px;color:#93c5fd;font-weight:700}
+select{background:#10283b;border:1px solid #24728b;padding:5px 8px;max-width:120px}
+#folder-input{display:none}
+
+.camera-area{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0c1c2d,#020610 75%);border:1px solid #16718c;border-radius:9px;overflow:hidden;box-shadow:inset 0 0 30px #06b6d41a,0 0 18px #0891b222}
+#webcam-container{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+#webcam-container canvas{display:block;width:100%;height:100%;object-fit:contain}
+.camera-badge{position:absolute;left:10px;bottom:10px;z-index:2;background:#020617cc;border:1px solid #38bdf866;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:700;color:#bae6fd;backdrop-filter:blur(4px)}
+
+.result-panel{display:flex;flex-direction:column;justify-content:space-between;padding:16px;text-align:center;gap:12px}
+.score-board{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.score-card{background:#0b192ccc;border:1px solid #1e5f74;border-radius:10px;padding:10px}
+.score-card .title{font-size:12px;color:#94a3b8;font-weight:700}
+.score-card .num{font-size:28px;font-weight:900;margin-top:2px}
+.score-card.pc .num{color:#fb7185}
+.score-card.player .num{color:#38bdf8}
+
+.battle-stage{position:relative;z-index:1;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#071222aa;border:1px solid #1b5c73;border-radius:12px;padding:14px}
+.cpu-label{font-size:13px;color:#94a3b8;font-weight:700;margin-bottom:4px}
+#cpu-emoji{font-size:clamp(68px,10vw,112px);line-height:1.1;filter:drop-shadow(0 0 18px #f43f5e55);transition:transform .15s ease}
+#cpu-emoji.pop{transform:scale(1.18)}
+#cpu-move-text{font-size:24px;font-weight:900;color:#fda4af;margin-top:4px}
+
+#result-state{position:relative;z-index:1;font-size:clamp(18px,2.2vw,28px);font-weight:900;line-height:1.25;letter-spacing:.02em;padding:10px 12px;border-radius:10px;background:#0c1c30;border:1px solid #1f6d82}
+#result-state.lose{color:#fb7185;border-color:#f43f5e;background:#2a0b17cc;text-shadow:0 0 14px #f43f5e88}
+#result-state.idle{color:#8bd5e8}
+
+.camera-panel.losing .camera-area{border:4px solid #f43f5e;box-shadow:inset 0 0 24px #f43f5e55,0 0 20px #f43f5e66}
+
+@media(max-width:780px){
+  html,body{height:auto;min-height:100%;overflow:auto}
+  .app{height:auto;min-height:100dvh;display:flex;flex-direction:column;padding:8px;gap:8px}
+  .camera-panel{height:58dvh;min-height:340px}
+  .result-panel{min-height:36dvh}
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <section class="panel camera-panel" id="camera-panel">
+    <div class="toolbar">
+      <button id="load-button" type="button">載入模型</button>
+      <button id="start-button" type="button" disabled>開始猜拳</button>
+      <button id="stop-button" type="button" disabled>停止</button>
+      <button id="reset-button" type="button">重置戰績</button>
+      <input id="folder-input" type="file" webkitdirectory directory multiple accept=".json,.bin">
+    </div>
+    <div class="mapping-bar">
+      <label>✌️ 剪刀：<select id="map-scissors" disabled><option value="">未指定</option></select></label>
+      <label>✊ 石頭：<select id="map-rock" disabled><option value="">未指定</option></select></label>
+      <label>✋ 布：<select id="map-paper" disabled><option value="">未指定</option></select></label>
+    </div>
+    <div class="camera-area">
+      <div id="webcam-container"></div>
+      <div class="camera-badge" id="player-detect">等待偵測你的出拳...</div>
+    </div>
+  </section>
+
+  <section class="panel result-panel">
+    <div class="score-board">
+      <div class="score-card pc">
+        <div class="title">電腦勝場</div>
+        <div class="num" id="pc-score">0</div>
+      </div>
+      <div class="score-card player">
+        <div class="title">你的勝場</div>
+        <div class="num" id="player-score">0</div>
+      </div>
+    </div>
+
+    <div class="battle-stage">
+      <div class="cpu-label">電腦出的拳</div>
+      <div id="cpu-emoji">🤖</div>
+      <div id="cpu-move-text">準備就緒</div>
+    </div>
+
+    <div id="result-state" class="idle">請先載入 Teachable Machine 模型</div>
+  </section>
+</main>
+
+<script>
+const MOVES = {
+  scissors: { name: '剪刀', emoji: '✌️', beatenBy: 'rock' },
+  rock:     { name: '石頭', emoji: '✊', beatenBy: 'paper' },
+  paper:    { name: '布',   emoji: '✋', beatenBy: 'scissors' }
+};
+
+let model = null, webcam = null, running = false, rafId = null, predicting = false;
+let pcScore = 0;
+let lastPlayerMove = null;
+let roundLocked = false; // 避免同一次出拳連續加分
+
+const $ = id => document.getElementById(id);
+const loadButton = $('load-button'), startButton = $('start-button'), stopButton = $('stop-button'), resetButton = $('reset-button');
+const folderInput = $('folder-input'), cameraPanel = $('camera-panel'), webcamContainer = $('webcam-container');
+const playerDetect = $('player-detect'), cpuEmoji = $('cpu-emoji'), cpuMoveText = $('cpu-move-text');
+const resultState = $('result-state'), pcScoreEl = $('pc-score'), playerScoreEl = $('player-score');
+const mapSelects = {
+  scissors: $('map-scissors'),
+  rock: $('map-rock'),
+  paper: $('map-paper')
+};
+
+loadButton.addEventListener('click', () => folderInput.click());
+
+folderInput.addEventListener('change', async () => {
+  const files = Array.from(folderInput.files || []);
+  const findFile = name => files.find(f => f.name.toLowerCase() === name);
+  const modelFile = findFile('model.json'), metadataFile = findFile('metadata.json'), weightsFile = findFile('weights.bin');
+  if (!modelFile || !metadataFile || !weightsFile) {
+    resultState.textContent = '模型檔案不完整（需包含 model.json, metadata.json, weights.bin）';
+    resultState.className = 'idle';
+    folderInput.value = '';
+    return;
+  }
+  loadButton.disabled = true;
+  loadButton.textContent = '載入中…';
+  await stopCamera();
+  try {
+    model = await tmImage.loadFromFiles(modelFile, weightsFile, metadataFile);
+    const labels = model.getClassLabels();
+    Object.values(mapSelects).forEach(sel => {
+      sel.replaceChildren(new Option('未指定', ''));
+      labels.forEach(label => sel.add(new Option(label, label)));
+      sel.disabled = false;
+    });
+    autoMapLabels(labels);
+    startButton.disabled = false;
+    resultState.textContent = '模型載入成功！確認標籤後按「開始猜拳」';
+    resultState.className = 'idle';
+    loadButton.textContent = '重新載入模型';
+  } catch (err) {
+    console.error(err);
+    model = null;
+    Object.values(mapSelects).forEach(sel => sel.disabled = true);
+    startButton.disabled = true;
+    resultState.textContent = '模型載入失敗';
+    loadButton.textContent = '重新載入模型';
+  } finally {
+    loadButton.disabled = false;
+    folderInput.value = '';
+  }
+});
+
+function autoMapLabels(labels) {
+  const patterns = {
+    scissors: /剪刀|scissor/i,
+    rock: /石頭|rock|stone/i,
+    paper: /布|paper|cloth/i
+  };
+  for (const key of Object.keys(patterns)) {
+    const matched = labels.find(l => patterns[key].test(l));
+    if (matched) mapSelects[key].value = matched;
+  }
+}
+
+startButton.addEventListener('click', async () => {
+  if (!model || running) return;
+  if (!mapSelects.scissors.value && !mapSelects.rock.value && !mapSelects.paper.value) {
+    resultState.textContent = '請至少指定一個剪刀 / 石頭 / 布的標籤';
+    return;
+  }
+  try {
+    webcam = new tmImage.Webcam(640, 480, true);
+    await webcam.setup();
+    await webcam.play();
+    webcamContainer.replaceChildren(webcam.canvas);
+    running = true;
+    startButton.disabled = true;
+    stopButton.disabled = false;
+    Object.values(mapSelects).forEach(sel => sel.disabled = true);
+    resultState.textContent = '請對著鏡頭出拳！';
+    resultState.className = 'idle';
+    loop();
+  } catch (err) {
+    console.error(err);
+    resultState.textContent = '無法啟動鏡頭';
+    await stopCamera();
+  }
+});
+
+stopButton.addEventListener('click', stopCamera);
+
+resetButton.addEventListener('click', () => {
+  pcScore = 0;
+  pcScoreEl.textContent = '0';
+  playerScoreEl.textContent = '0';
+  cpuEmoji.textContent = '🤖';
+  cpuMoveText.textContent = '準備就緒';
+  cameraPanel.classList.remove('losing');
+  resultState.textContent = running ? '戰績已重置，請出拳！' : '戰績已重置';
+  resultState.className = 'idle';
+  lastPlayerMove = null;
+  roundLocked = false;
+});
+
+async function stopCamera() {
+  running = false;
+  if (rafId !== null) cancelAnimationFrame(rafId);
+  rafId = null;
+  if (webcam) {
+    try { await webcam.stop(); } catch (e) {}
+    webcam = null;
+  }
+  webcamContainer.replaceChildren();
+  cameraPanel.classList.remove('losing');
+  startButton.disabled = !model;
+  stopButton.disabled = true;
+  Object.values(mapSelects).forEach(sel => sel.disabled = !model);
+  playerDetect.textContent = '鏡頭已停止';
+  lastPlayerMove = null;
+  roundLocked = false;
+}
+
+async function loop() {
+  if (!running) return;
+  webcam.update();
+  if (!predicting) {
+    predicting = true;
+    try {
+      await predict(webcam.canvas);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      predicting = false;
+    }
+  }
+  if (running) rafId = requestAnimationFrame(loop);
+}
+
+async function predict(source) {
+  const predictions = await model.predict(source);
+  if (!predictions.length) return;
+
+  // 找出機率最高的類別
+  const best = predictions.reduce((a, b) => (a.probability > b.probability ? a : b));
+  const pct = Math.round(best.probability * 100);
+
+  // 檢查最高類別對應到哪一種拳
+  let detectedMove = null;
+  if (best.className === mapSelects.scissors.value) detectedMove = 'scissors';
+  else if (best.className === mapSelects.rock.value) detectedMove = 'rock';
+  else if (best.className === mapSelects.paper.value) detectedMove = 'paper';
+
+  if (detectedMove && best.probability >= 0.80) {
+    const pMove = MOVES[detectedMove];
+    const cpuKey = pMove.beatenBy; // 永遠選擇贏過玩家的拳
+    const cMove = MOVES[cpuKey];
+
+    playerDetect.textContent = `偵測到你出：${pMove.emoji} ${pMove.name} (${pct}%)`;
+    cpuEmoji.textContent = cMove.emoji;
+    cpuMoveText.textContent = cMove.name;
+    cameraPanel.classList.add('losing');
+
+    // 當玩家換了不同的拳，或是剛從背景回到出拳狀態時，記錄電腦勝利 +1
+    if (!roundLocked || lastPlayerMove !== detectedMove) {
+      pcScore += 1;
+      pcScoreEl.textContent = String(pcScore);
+      cpuEmoji.classList.remove('pop');
+      void cpuEmoji.offsetWidth; // 觸發重繪動畫
+      cpuEmoji.classList.add('pop');
+      roundLocked = true;
+      lastPlayerMove = detectedMove;
+    }
+
+    resultState.textContent = `你出${pMove.name}，電腦出${cMove.name} — 你輸了！`;
+    resultState.className = 'lose';
+  } else if (best.probability < 0.60 || !detectedMove) {
+    playerDetect.textContent = `辨識中：${best.className} (${pct}%)`;
+    cameraPanel.classList.remove('losing');
+    roundLocked = false;
+    lastPlayerMove = null;
+  }
+}
+</script>
+</body>
+</html>
+```[cite: 1]
+
+### 使用小提示
+* 你的模型資料夾裡面需要有 `model.json`、`metadata.json` 與 `weights.bin` 這三個檔案[cite: 1]。
+* 建議在訓練 Teachable Machine 模型時，除了「剪刀、石頭、布」之外，也可以多錄一個「背景 / 空手」類別，這樣你在換拳的時候，系統會更容易判定進入下一回合。
